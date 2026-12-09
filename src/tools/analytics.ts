@@ -48,8 +48,8 @@ import {
   writeResult,
 } from './shared.js';
 
-/** Apple's analytics report categories (filter[category]). */
-const REPORT_CATEGORIES = ['APP_USAGE', 'APP_STORE_ENGAGEMENT', 'COMMERCE', 'FRAMEWORK_USAGE', 'PERFORMANCE'] as const;
+/** Apple's analytics report categories (filter[category]), as a live account returns them (checked December 2026). */
+const REPORT_CATEGORIES = ['APP_USAGE', 'APP_STORE_ENGAGEMENT', 'COMMERCE', 'AD_ATTRIBUTION_KIT_ANALYTICS', 'FRAMEWORK_USAGE', 'PERFORMANCE'] as const;
 const GRANULARITIES = ['DAILY', 'WEEKLY', 'MONTHLY'] as const;
 const ACCESS_TYPES = ['ONGOING', 'ONE_TIME_SNAPSHOT'] as const;
 
@@ -58,7 +58,9 @@ const categorySchema = () =>
     .enum(REPORT_CATEGORIES)
     .describe(
       "Report category: 'APP_STORE_ENGAGEMENT' (impressions, product page views, conversion), 'COMMERCE' (downloads, " +
-        "sales, proceeds), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), 'PERFORMANCE' or 'FRAMEWORK_USAGE'",
+        "pre-orders, purchases, subscriptions), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), " +
+        "'AD_ATTRIBUTION_KIT_ANALYTICS' (conversions from ads measured by AdAttributionKit, and the paying users, free " +
+        "trials and revenue ranges within 7, 30 or 60 days), 'PERFORMANCE' or 'FRAMEWORK_USAGE'",
     );
 
 const maxRowsSchema = () =>
@@ -139,13 +141,14 @@ export const listAnalyticsReports = defineTool({
   group: 'analytics',
   description:
     'List the reports an analytics report request produces (step 2 of 4). Each report is one dataset, such as "App ' +
-    'Store Discovery and Engagement", "App Store Downloads" or "App Crashes", and holds no numbers itself: pass its ID ' +
-    'to asc_list_analytics_report_instances. Filter by category or exact name; there are about a hundred reports, ' +
-    'most of them FRAMEWORK_USAGE. An empty list right after creating a request is normal: allow a day or two.',
+    'Store Discovery and Engagement Standard", "App Downloads Standard" or "App Crashes", and holds no numbers itself: ' +
+    'pass its ID to asc_list_analytics_report_instances. Filter by category or exact name; there are about two hundred ' +
+    'reports per request, over half of them FRAMEWORK_USAGE. An empty list right after creating a request is normal: ' +
+    'allow a day or two.',
   inputSchema: {
     report_request_id: idSchema('The analytics report request ID, from asc_list_analytics_report_requests'),
     category: categorySchema().optional(),
-    name: z.string().trim().min(1).max(200).optional().describe('Only the report with this exact name, e.g. "App Store Downloads"'),
+    name: z.string().trim().min(1).max(200).optional().describe('Only the report with this exact name, e.g. "App Downloads Standard"'),
     limit: limitSchema(50, 200, 'reports'),
     page_token: pageTokenSchema(),
     response_format: responseFormatSchema(),
@@ -607,11 +610,16 @@ export const getAnalyticsStatus = defineTool({
 // The numbers in one call
 // =============================================================================
 
-/** The report each category is usually asked about (mgcrea's choice; the answer always names it). */
+/**
+ * The report each category is usually asked about: the start of Apple's report name, without " Standard" or
+ * " Detailed" (the answer always names the report it picked). Checked against a live account in December 2026:
+ * Commerce's downloads report is "App Downloads", not "App Store Downloads".
+ */
 const PREFERRED_REPORT: Partial<Record<(typeof REPORT_CATEGORIES)[number], string>> = {
   APP_STORE_ENGAGEMENT: 'App Store Discovery and Engagement',
-  COMMERCE: 'App Store Downloads',
+  COMMERCE: 'App Downloads',
   APP_USAGE: 'App Store Installation and Deletion',
+  AD_ATTRIBUTION_KIT_ANALYTICS: 'Ad Conversions',
 };
 
 /** Apple names the richer variant "… Detailed"; "Standard" is the other one. */
@@ -623,7 +631,8 @@ export const getAnalyticsReport = defineTool({
   group: 'analytics',
   description:
     'Get analytics numbers in one call: impressions, product page views and conversion (APP_STORE_ENGAGEMENT), ' +
-    'downloads (COMMERCE), installs, deletions and sessions (APP_USAGE). Picks the report and its newest instance, ' +
+    'downloads (COMMERCE), installs, deletions and sessions (APP_USAGE), conversions from ads ' +
+    '(AD_ATTRIBUTION_KIT_ANALYTICS). Picks the report and its newest instance, ' +
     'reads its files and returns the dates the data really covers, totals, the main count per event type and country, ' +
     'and the first rows; the answer names the report it picked and the others. MONTHLY reads the ONE_TIME_SNAPSHOT ' +
     'by default (ONGOING monthly files have repeated a whole month). Creates nothing: asc_create_analytics_report_request does.',
@@ -636,7 +645,7 @@ export const getAnalyticsReport = defineTool({
       .min(1)
       .max(200)
       .optional()
-      .describe('Exact report name, e.g. "App Store Downloads Standard" or "App Crashes". Leave out to take the usual report of the category.'),
+      .describe('Exact report name, e.g. "App Downloads Standard" or "App Crashes". Leave out to take the usual report of the category.'),
     detailed: z.boolean().default(false).describe('Prefer the "Detailed" variant (adds source, page and campaign columns). Default: Standard.'),
     granularity: z.enum(GRANULARITIES).default('DAILY').describe("'DAILY' (default), 'WEEKLY' or 'MONTHLY' instances"),
     processing_date: dateSchema('The instance Apple generated on this date (YYYY-MM-DD). Leave out for the newest.').optional(),
@@ -655,7 +664,8 @@ export const getAnalyticsReport = defineTool({
     const appId = await resolveApp(ctx, args.app_id);
     const wantedAccess = args.access_type === 'ANY' ? undefined : (args.access_type ?? (args.granularity === 'MONTHLY' ? 'ONE_TIME_SNAPSHOT' : undefined));
     const preferred = args.report_name ? undefined : PREFERRED_REPORT[args.category];
-    const nameOf = (report: JsonApiResource) => String(attributesOf(report).name ?? '');
+    // Compared trimmed, like report_name: Apple ends some names with a space ("Developer Reported D60 Free Trial Subscriptions ").
+    const nameOf = (report: JsonApiResource) => String(attributesOf(report).name ?? '').trim();
 
     // The report this call would pick first: the named one (or the category's usual one) in the asked-for variant.
     const matchesName = (report: JsonApiResource) =>

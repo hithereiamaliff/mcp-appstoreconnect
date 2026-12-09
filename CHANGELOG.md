@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.2 (2026-12-10)
+
+Analytics, checked against the reports Apple lists for a real app.
+
+- The analytics tools accept Apple's `AD_ATTRIBUTION_KIT_ANALYTICS` category. It covers conversions from ads measured by AdAttributionKit, and the paying users, free trials and revenue ranges within 7, 30 or 60 days. `asc_get_analytics_report` reads "Ad Conversions" for it unless another report is named.
+- `asc_get_analytics_report` with `COMMERCE` now picks the "App Downloads" report, as its description says. It looked for "App Store Downloads", a name Apple doesn't use, so it took whichever Commerce report had data first (purchases, for example).
+- Report names are compared without spaces at either end. One of Apple's names, "Developer Reported D60 Free Trial Subscriptions ", ends with a space.
+- Descriptions use Apple's real report names and say there are about two hundred reports per request.
+
 ## 1.1.1 (2026-12-10)
 
 Fixes found while testing against a real account.

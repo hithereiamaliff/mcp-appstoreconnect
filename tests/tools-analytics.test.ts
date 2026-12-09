@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ALL_TOOLS } from '../src/index.js';
 import { concatSegments, parseDelimited, splitCsvLine, summarizeAnalytics } from '../src/tools/report-helpers.js';
-import { APP_ID, appleError, connect, CREDENTIALS, fakeApple, gzipFile, json, resource } from './helpers.js';
+import { APP_ID, appleError, connect, CREDENTIALS, fakeApple, gzipFile, json, resource, type Responder } from './helpers.js';
 
 const S3_URL = 'https://asp-us-west-2.s3.us-west-2.amazonaws.com/segment-1.csv.gz?X-Amz-Signature=abc&X-Amz-Expires=300';
 
@@ -42,7 +42,7 @@ test('the analytics tools are read-only except creating a request', () => {
 test('report requests, reports and instances are listed step by step, with IDs encoded in the path', async () => {
   const apple = fakeApple({
     [`GET /v1/apps/${APP_ID}/analyticsReportRequests`]: () => json({ data: [request('req-1', 'ONGOING'), request('req-2', 'ONE_TIME_SNAPSHOT', true)], meta: { paging: { total: 2 } } }),
-    'GET /v1/analyticsReportRequests/req/1/reports': () => json({ data: [report('r-1', 'App Store Downloads', 'COMMERCE')] }),
+    'GET /v1/analyticsReportRequests/req/1/reports': () => json({ data: [report('r-1', 'App Downloads Standard', 'COMMERCE')] }),
     'GET /v1/analyticsReports/r-1/instances': () => json({ data: [instance('i-1', 'DAILY', '2026-12-08')], links: { next: 'https://api.appstoreconnect.apple.com/v1/analyticsReports/r-1/instances?cursor=Mg' } }),
   });
   const { call, close } = await connect({ fetchImpl: apple.fetch });
@@ -56,13 +56,13 @@ test('report requests, reports and instances are listed step by step, with IDs e
   assert.equal(requestsJson.json.report_requests.length, 2);
   assert.equal(requestsJson.json.total, 2);
 
-  const reports = await call('asc_list_analytics_reports', { report_request_id: 'req/1', category: 'COMMERCE', name: 'App Store Downloads', response_format: 'json' });
+  const reports = await call('asc_list_analytics_reports', { report_request_id: 'req/1', category: 'COMMERCE', name: 'App Downloads Standard', response_format: 'json' });
   assert.equal(reports.isError, false, reports.text);
   const reportsCall = apple.calls('GET', /reports$/)[0];
   assert.equal(reportsCall.rawPath, '/v1/analyticsReportRequests/req%2F1/reports', 'the ID is one encoded path segment');
   assert.equal(reportsCall.query.get('filter[category]'), 'COMMERCE');
-  assert.equal(reportsCall.query.get('filter[name]'), 'App Store Downloads');
-  assert.deepEqual(reports.json.reports, [{ id: 'r-1', name: 'App Store Downloads', category: 'COMMERCE' }]);
+  assert.equal(reportsCall.query.get('filter[name]'), 'App Downloads Standard');
+  assert.deepEqual(reports.json.reports, [{ id: 'r-1', name: 'App Downloads Standard', category: 'COMMERCE' }]);
 
   const instances = await call('asc_list_analytics_report_instances', { report_id: 'r-1', granularity: 'DAILY', processing_date: '2026-12-08' });
   const instancesCall = apple.calls('GET', /instances$/)[0];
@@ -268,6 +268,57 @@ test('MONTHLY reads the snapshot by default and never falls back to an ONGOING m
   await third.close();
 });
 
+test("Apple's real report names: Commerce picks App Downloads, ad attribution picks Ad Conversions, names match trimmed", async () => {
+  // Names and categories as a live account returned them (December 2026). In each category the first report listed has
+  // data too, so a wrong "usual report" name would pick that one instead.
+  const byCategory: Record<string, ReturnType<typeof report>[]> = {
+    COMMERCE: [report('r-buy', 'App Store Purchases Standard', 'COMMERCE'), report('r-dl', 'App Downloads Standard', 'COMMERCE')],
+    AD_ATTRIBUTION_KIT_ANALYTICS: [
+      report('r-d7', 'Auto Reported D7 Paying Conversions', 'AD_ATTRIBUTION_KIT_ANALYTICS'),
+      report('r-ad', 'Ad Conversions', 'AD_ATTRIBUTION_KIT_ANALYTICS'),
+      // Apple's own name ends with a space.
+      report('r-trial', 'Developer Reported D60 Free Trial Subscriptions ', 'AD_ATTRIBUTION_KIT_ANALYTICS'),
+    ],
+  };
+  const routes: Record<string, Responder> = {
+    [`GET /v1/apps/${APP_ID}/analyticsReportRequests`]: () => json({ data: [request('req-on', 'ONGOING')] }),
+    'GET /v1/analyticsReportRequests/req-on/reports': req => json({ data: byCategory[req.query.get('filter[category]') ?? ''] ?? [] }),
+  };
+  for (const id of ['buy', 'dl', 'd7', 'ad', 'trial']) {
+    routes[`GET /v1/analyticsReports/r-${id}/instances`] = () => json({ data: [instance(`i-${id}`, 'DAILY', '2026-12-09')] });
+    // No files yet: the answer still names the report it picked.
+    routes[`GET /v1/analyticsReportInstances/i-${id}/segments`] = () => json({ data: [] });
+  }
+  const apple = fakeApple(routes);
+  const { call, close } = await connect({ fetchImpl: apple.fetch });
+
+  const downloads = await call('asc_get_analytics_report', { category: 'COMMERCE', response_format: 'json' });
+  assert.equal(downloads.isError, false, downloads.text);
+  assert.equal(downloads.json.reason, 'INSTANCE_HAS_NO_FILES');
+  assert.equal(downloads.json.selection.report_name, 'App Downloads Standard');
+
+  const ads = await call('asc_get_analytics_report', { category: 'AD_ATTRIBUTION_KIT_ANALYTICS', response_format: 'json' });
+  assert.equal(ads.isError, false, ads.text);
+  assert.equal(ads.json.selection.report_name, 'Ad Conversions');
+  assert.ok(apple.calls('GET', /reports$/).some(r => r.query.get('filter[category]') === 'AD_ATTRIBUTION_KIT_ANALYTICS'));
+
+  const trial = await call('asc_get_analytics_report', {
+    category: 'AD_ATTRIBUTION_KIT_ANALYTICS',
+    report_name: 'Developer Reported D60 Free Trial Subscriptions',
+    response_format: 'json',
+  });
+  assert.equal(trial.isError, false, trial.text);
+  assert.equal(trial.json.selection.report_name, 'Developer Reported D60 Free Trial Subscriptions');
+
+  const listed = await call('asc_list_analytics_reports', { report_request_id: 'req-on', category: 'AD_ATTRIBUTION_KIT_ANALYTICS', response_format: 'json' });
+  assert.equal(listed.isError, false, listed.text);
+  assert.equal(listed.json.count, 3);
+  const status = await call('asc_get_analytics_status', { category: 'AD_ATTRIBUTION_KIT_ANALYTICS', response_format: 'json' });
+  assert.equal(status.isError, false, status.text);
+  assert.equal(status.json.reports, 3);
+  await close();
+});
+
 test('the status walk: no request means nothing is collected', async () => {
   const apple = fakeApple({ [`GET /v1/apps/${APP_ID}/analyticsReportRequests`]: () => json({ data: [] }) });
   const { call, close } = await connect({ fetchImpl: apple.fetch });
@@ -287,7 +338,7 @@ test('the status walk counts reports and instances, skips FRAMEWORK_USAGE and ke
         data: [
           report('r-air', 'AirPlay Sessions', 'FRAMEWORK_USAGE'),
           report('r-eng', 'App Store Discovery and Engagement', 'APP_STORE_ENGAGEMENT'),
-          report('r-dl', 'App Store Downloads', 'COMMERCE'),
+          report('r-dl', 'App Downloads Standard', 'COMMERCE'),
           report('r-crash', 'App Crashes', 'APP_USAGE'),
         ],
       }),
@@ -324,8 +375,8 @@ test('the status walk counts reports and instances, skips FRAMEWORK_USAGE and ke
 test('a real zero: every report checked and none has instances', async () => {
   const apple = fakeApple({
     [`GET /v1/apps/${APP_ID}/analyticsReportRequests`]: () => json({ data: [request('req-1', 'ONGOING'), request('req-2', 'ONE_TIME_SNAPSHOT')] }),
-    'GET /v1/analyticsReportRequests/req-1/reports': () => json({ data: [report('r-1', 'App Store Downloads', 'COMMERCE')] }),
-    'GET /v1/analyticsReportRequests/req-2/reports': () => json({ data: [report('r-2', 'App Store Downloads', 'COMMERCE')] }),
+    'GET /v1/analyticsReportRequests/req-1/reports': () => json({ data: [report('r-1', 'App Downloads Standard', 'COMMERCE')] }),
+    'GET /v1/analyticsReportRequests/req-2/reports': () => json({ data: [report('r-2', 'App Downloads Standard', 'COMMERCE')] }),
     'GET /v1/analyticsReports/r-1/instances': () => json({ data: [] }),
     'GET /v1/analyticsReports/r-2/instances': () => json({ data: [] }),
   });

@@ -1668,7 +1668,7 @@ Answer "is there any analytics data for this app yet" in one call: walks request
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `app_id` | string | No | The app: its Apple ID (digits, e.g. '1234567890'; asc_list_apps shows it, and it is the number in the App Store URL) or its bundle ID ('com.example.app'). Defaults to the connection's default app. |
-| `category` | `APP_USAGE` \| `APP_STORE_ENGAGEMENT` \| `COMMERCE` \| `FRAMEWORK_USAGE` \| `PERFORMANCE` | No | Report category: 'APP_STORE_ENGAGEMENT' (impressions, product page views, conversion), 'COMMERCE' (downloads, sales, proceeds), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), 'PERFORMANCE' or 'FRAMEWORK_USAGE' |
+| `category` | `APP_USAGE` \| `APP_STORE_ENGAGEMENT` \| `COMMERCE` \| `AD_ATTRIBUTION_KIT_ANALYTICS` \| `FRAMEWORK_USAGE` \| `PERFORMANCE` | No | Report category: 'APP_STORE_ENGAGEMENT' (impressions, product page views, conversion), 'COMMERCE' (downloads, pre-orders, purchases, subscriptions), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), 'AD_ATTRIBUTION_KIT_ANALYTICS' (conversions from ads measured by AdAttributionKit, and the paying users, free trials and revenue ranges within 7, 30 or 60 days), 'PERFORMANCE' or 'FRAMEWORK_USAGE' |
 | `include_framework_usage` | boolean | No | Also count FRAMEWORK_USAGE reports (left out by default as noise) Default: `false`. |
 | `max_reports_probed` | integer | No | How many reports to check for instances at a time (default 20). Checking continues while nothing has been found, so a zero is never a guess. Default: `20`. |
 | `response_format` | `markdown` \| `json` | No | "markdown" (default) for a readable summary, or "json" for compact structured data. Default: `"markdown"`. |
@@ -1677,15 +1677,15 @@ Answer "is there any analytics data for this app yet" in one call: walks request
 
 **Get analytics numbers for an app**
 
-Get analytics numbers in one call: impressions, product page views and conversion (APP_STORE_ENGAGEMENT), downloads (COMMERCE), installs, deletions and sessions (APP_USAGE). Picks the report and its newest instance, reads its files and returns the dates the data really covers, totals, the main count per event type and country, and the first rows; the answer names the report it picked and the others. MONTHLY reads the ONE_TIME_SNAPSHOT by default (ONGOING monthly files have repeated a whole month). Creates nothing: asc_create_analytics_report_request does.
+Get analytics numbers in one call: impressions, product page views and conversion (APP_STORE_ENGAGEMENT), downloads (COMMERCE), installs, deletions and sessions (APP_USAGE), conversions from ads (AD_ATTRIBUTION_KIT_ANALYTICS). Picks the report and its newest instance, reads its files and returns the dates the data really covers, totals, the main count per event type and country, and the first rows; the answer names the report it picked and the others. MONTHLY reads the ONE_TIME_SNAPSHOT by default (ONGOING monthly files have repeated a whole month). Creates nothing: asc_create_analytics_report_request does.
 
 - **Behaviour:** Read-only.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `app_id` | string | No | The app: its Apple ID (digits, e.g. '1234567890'; asc_list_apps shows it, and it is the number in the App Store URL) or its bundle ID ('com.example.app'). Defaults to the connection's default app. |
-| `category` | `APP_USAGE` \| `APP_STORE_ENGAGEMENT` \| `COMMERCE` \| `FRAMEWORK_USAGE` \| `PERFORMANCE` | Yes | Report category: 'APP_STORE_ENGAGEMENT' (impressions, product page views, conversion), 'COMMERCE' (downloads, sales, proceeds), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), 'PERFORMANCE' or 'FRAMEWORK_USAGE' |
-| `report_name` | string | No | Exact report name, e.g. "App Store Downloads Standard" or "App Crashes". Leave out to take the usual report of the category. |
+| `category` | `APP_USAGE` \| `APP_STORE_ENGAGEMENT` \| `COMMERCE` \| `AD_ATTRIBUTION_KIT_ANALYTICS` \| `FRAMEWORK_USAGE` \| `PERFORMANCE` | Yes | Report category: 'APP_STORE_ENGAGEMENT' (impressions, product page views, conversion), 'COMMERCE' (downloads, pre-orders, purchases, subscriptions), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), 'AD_ATTRIBUTION_KIT_ANALYTICS' (conversions from ads measured by AdAttributionKit, and the paying users, free trials and revenue ranges within 7, 30 or 60 days), 'PERFORMANCE' or 'FRAMEWORK_USAGE' |
+| `report_name` | string | No | Exact report name, e.g. "App Downloads Standard" or "App Crashes". Leave out to take the usual report of the category. |
 | `detailed` | boolean | No | Prefer the "Detailed" variant (adds source, page and campaign columns). Default: Standard. Default: `false`. |
 | `granularity` | `DAILY` \| `WEEKLY` \| `MONTHLY` | No | 'DAILY' (default), 'WEEKLY' or 'MONTHLY' instances. Default: `"DAILY"`. |
 | `processing_date` | string | No | The instance Apple generated on this date (YYYY-MM-DD). Leave out for the newest. |
@@ -1715,15 +1715,15 @@ List an app's analytics report requests: the switch that makes Apple produce ana
 
 **List analytics reports**
 
-List the reports an analytics report request produces (step 2 of 4). Each report is one dataset, such as "App Store Discovery and Engagement", "App Store Downloads" or "App Crashes", and holds no numbers itself: pass its ID to asc_list_analytics_report_instances. Filter by category or exact name; there are about a hundred reports, most of them FRAMEWORK_USAGE. An empty list right after creating a request is normal: allow a day or two.
+List the reports an analytics report request produces (step 2 of 4). Each report is one dataset, such as "App Store Discovery and Engagement Standard", "App Downloads Standard" or "App Crashes", and holds no numbers itself: pass its ID to asc_list_analytics_report_instances. Filter by category or exact name; there are about two hundred reports per request, over half of them FRAMEWORK_USAGE. An empty list right after creating a request is normal: allow a day or two.
 
 - **Behaviour:** Read-only.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `report_request_id` | string | Yes | The analytics report request ID, from asc_list_analytics_report_requests |
-| `category` | `APP_USAGE` \| `APP_STORE_ENGAGEMENT` \| `COMMERCE` \| `FRAMEWORK_USAGE` \| `PERFORMANCE` | No | Report category: 'APP_STORE_ENGAGEMENT' (impressions, product page views, conversion), 'COMMERCE' (downloads, sales, proceeds), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), 'PERFORMANCE' or 'FRAMEWORK_USAGE' |
-| `name` | string | No | Only the report with this exact name, e.g. "App Store Downloads" |
+| `category` | `APP_USAGE` \| `APP_STORE_ENGAGEMENT` \| `COMMERCE` \| `AD_ATTRIBUTION_KIT_ANALYTICS` \| `FRAMEWORK_USAGE` \| `PERFORMANCE` | No | Report category: 'APP_STORE_ENGAGEMENT' (impressions, product page views, conversion), 'COMMERCE' (downloads, pre-orders, purchases, subscriptions), 'APP_USAGE' (installs, deletions, sessions, retention, crashes), 'AD_ATTRIBUTION_KIT_ANALYTICS' (conversions from ads measured by AdAttributionKit, and the paying users, free trials and revenue ranges within 7, 30 or 60 days), 'PERFORMANCE' or 'FRAMEWORK_USAGE' |
+| `name` | string | No | Only the report with this exact name, e.g. "App Downloads Standard" |
 | `limit` | integer | No | Most reports per page (default 50, max 200) Default: `50`. |
 | `page_token` | string | No | next_page_token from a previous call, to fetch the next page |
 | `response_format` | `markdown` \| `json` | No | "markdown" (default) for a readable summary, or "json" for compact structured data. Default: `"markdown"`. |
