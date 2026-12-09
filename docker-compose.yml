@@ -1,0 +1,69 @@
+# App Store Connect MCP Server - Docker Compose (VPS)
+#
+# - Bound to 127.0.0.1 only: the container is reachable through nginx, never
+#   directly from the internet (Docker-published ports otherwise bypass ufw).
+# - Joins the shared external "mcp-network" so it can reach mcp-key-service
+#   by container name (created by the mcp-key-service deploy, or by the
+#   deploy workflow in this repo if missing).
+
+services:
+  mcp-appstoreconnect:
+    build: .
+    container_name: mcp-appstoreconnect
+    restart: unless-stopped
+    ports:
+      # Host port comes from MCP_HOST_PORT in .env (default 8104); check it is
+      # free on the host first: ss -tlnp | grep ':8104'
+      - "127.0.0.1:${MCP_HOST_PORT:-8104}:8080"
+    environment:
+      - PORT=8080
+      - HOST=0.0.0.0
+      - NODE_ENV=production
+      - ANALYTICS_DIR=/app/data
+      - PUBLIC_BASE_PATH=${PUBLIC_BASE_PATH:-/appstoreconnect}
+      # Hosted mode (mcp-key-service). On the VPS:
+      #   KEY_SERVICE_URL=http://mcp-key-service:8090/internal/resolve
+      - KEY_SERVICE_URL=${KEY_SERVICE_URL:-}
+      - KEY_SERVICE_TOKEN=${KEY_SERVICE_TOKEN:-}
+      - KEY_SERVICE_SERVER_ID=${KEY_SERVICE_SERVER_ID:-app-store-connect}
+      - KEY_PORTAL_URL=${KEY_PORTAL_URL:-https://mcpkeys.techmavie.digital}
+      # Self-hosted mode + analytics access
+      - MCP_API_KEY=${MCP_API_KEY:-}
+      # Optional single-tenant fallback API key for self-hosted requests
+      - ASC_ISSUER_ID=${ASC_ISSUER_ID:-}
+      - ASC_KEY_ID=${ASC_KEY_ID:-}
+      - ASC_PRIVATE_KEY=${ASC_PRIVATE_KEY:-}
+      - ASC_DEFAULT_APP=${ASC_DEFAULT_APP:-}
+      - ASC_VENDOR_NUMBER=${ASC_VENDOR_NUMBER:-}
+      - ASC_ALLOW_WRITES=${ASC_ALLOW_WRITES:-false}
+      # Optional
+      - ASC_TIMEOUT_MS=${ASC_TIMEOUT_MS:-60000}
+      - ASC_MAX_RESPONSE_MB=${ASC_MAX_RESPONSE_MB:-20}
+      - ASC_MAX_REPORT_MB=${ASC_MAX_REPORT_MB:-50}
+      - MCP_BODY_LIMIT=${MCP_BODY_LIMIT:-1mb}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - MCP_PROTOCOL_VERSION=${MCP_PROTOCOL_VERSION:-2025-11-25}
+      - MCP_TRACE_HTTP=${MCP_TRACE_HTTP:-false}
+      - ENABLE_MCP_DIAGNOSTICS=${ENABLE_MCP_DIAGNOSTICS:-false}
+    volumes:
+      - analytics-data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - mcp-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  mcp-network:
+    external: true
+
+volumes:
+  analytics-data:

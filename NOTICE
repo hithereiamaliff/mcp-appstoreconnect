@@ -1,0 +1,57 @@
+App Store Connect MCP Server
+Copyright (c) 2026 Aliff (hithereiamaliff)
+
+This project includes code adapted from the following MIT-licensed project.
+The full MIT license text is in the LICENSE file.
+
+--------------------------------------------------------------------------------
+mgcrea/mcp-appstore-connect  (https://github.com/mgcrea/mcp-appstore-connect)
+Copyright (c) 2026 Olivier Louvignes
+MIT License
+
+Adapted from tag v0.33.0, commit 6d3fb7d4e6bdb89863d1ff4bb4e31b5ef52ae8d8
+(2026-12-05):
+
+  src/apple/auth.ts           <- src/client/auth.ts (ES256 token with the raw
+                                 IEEE P1363 signature, kid / iss / aud claims)
+  src/apple/client.ts         <- src/client/asc.ts, src/client/http.ts (JSON:API
+                                 queries with comma-separated lists, gzip report
+                                 downloads with a size cap, the public lookup API)
+  src/apple/errors.ts         <- src/client/errors.ts (associatedErrors of refused
+                                 submissions)
+  src/apple/jsonapi.ts        <- src/client/shape.ts (flattening resources, related
+                                 IDs, side-loaded resources)
+  src/tools/apps.ts           <- src/tools/apps.ts, portfolio.ts, versionshape.ts
+                                 (the live version per platform and its build)
+  src/tools/versions.ts       <- src/tools/versions.ts, phasedrelease.ts
+  src/tools/submissions.ts    <- src/tools/submissions.ts, reviewdetails.ts
+  src/tools/appinfo.ts        <- src/tools/appinfos.ts, categories.ts
+  src/tools/pricing.ts        <- src/tools/pricing.ts
+  src/tools/territories.ts    <- src/tools/territories.ts
+  src/tools/iap.ts            <- src/tools/iap.ts
+  src/tools/media.ts          <- src/tools/screenshots.ts, previews.ts,
+                                 assetlibrary.ts, assets.ts
+  src/tools/experiments.ts    <- src/tools/experiments.ts
+  src/tools/builds.ts         <- src/tools/builds.ts, diagnostics.ts, assetpacks.ts
+  src/tools/testflight.ts     <- src/tools/testflight.ts
+  src/tools/reviews.ts        <- src/tools/customerreviews.ts
+  src/tools/reports.ts        <- src/tools/reports.ts, src/reports/empty.ts,
+                                 vendor.ts
+  src/tools/report-helpers.ts <- src/reports/period.ts, tsv.ts, salesfilter.ts
+  src/tools/analytics.ts      <- src/tools/analytics.ts, src/reports/walk.ts
+  src/tools/users.ts          <- src/tools/users.ts
+  src/tools/provisioning.ts   <- src/tools/bundleids.ts, devices.ts,
+                                 certificates.ts
+  src/tools/shared.ts         <- src/versions.ts (compareVersions), and the
+                                 confirm and shape helpers of src/tools/util.ts
+
+Changes: moved from MCP SDK v2 to v1 and ported to this server's tool
+definitions, output formats (markdown or JSON) and per-request credentials;
+writes are never retried after a timeout or server error (only reads and
+deletes are, and 429 for any method); nothing is read from or written to local
+files (no savePath, no uploads from paths, no listing export/apply, reports
+returned inline); every ID in a URL path is encoded; paging rebuilds requests
+from Apple's cursor instead of fetching the next URL; analytics report files on
+Amazon S3 are not downloaded; tools that send something to Apple or customers,
+or can't be undone, preview until confirm: true.
+--------------------------------------------------------------------------------

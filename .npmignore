@@ -1,0 +1,16 @@
+# package.json "files" already limits the package to dist/; this is a safety net.
+src/
+tests/
+scripts/
+deploy/
+.github/
+.kilocode/
+.claude/
+.env
+.env.*
+!.env.sample
+*.p8
+tsconfig.json
+docker-compose.yml
+Dockerfile
+data/

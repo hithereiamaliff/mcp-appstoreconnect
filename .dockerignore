@@ -1,0 +1,27 @@
+# Only package files, tsconfig and src/ are needed to build the image
+.env
+.env.*
+!.env.sample
+*.p8
+.git
+.github
+.gitignore
+.gitattributes
+.npmignore
+.claude/
+.vscode/
+.idea/
+.credentials/
+data/
+deploy/
+dist/
+build/
+node_modules/
+tests/
+scripts/
+npm-debug.log
+*.md
+LICENSE
+NOTICE
+docker-compose.yml
+Dockerfile

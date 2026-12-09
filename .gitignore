@@ -1,0 +1,35 @@
+# Dependencies & build output
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables (never commit tokens)
+.env
+.env.*
+!.env.sample
+.envrc
+
+# App Store Connect API keys (never commit them)
+*.p8
+
+# Local analytics data
+data/
+
+# Logs
+*.log
+npm-debug.log*
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json
