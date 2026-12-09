@@ -2,7 +2,7 @@
 
 An MCP (Model Context Protocol) server for Apple [App Store Connect](https://appstoreconnect.apple.com). It lets Claude and other AI assistants check how an iOS or Mac app is doing (versions, builds, reviews, ratings, sales), prepare and submit releases safely, edit the store text in every language, manage prices and in-app purchases, run TestFlight, answer customer reviews, and look after bundle IDs, devices and certificates.
 
-**119 tools**: 62 read-only tools that are always available, and 57 that change App Store Connect, which appear only when a connection allows writes. 27 of those send something to Apple or to customers, or can't be undone, so they only preview until called with `confirm: true`. Every tool is annotated read-only or destructive, so clients know when to ask first. Run it hosted (multi-user, via [mcp-key-service](https://mcpkeys.techmavie.digital)) or locally over stdio.
+**121 tools**: 64 read-only tools that are always available, and 57 that change App Store Connect, which appear only when a connection allows writes. 27 of those send something to Apple or to customers, or can't be undone, so they only preview until called with `confirm: true`. Every tool is annotated read-only or destructive, so clients know when to ask first. Run it hosted (multi-user, via [mcp-key-service](https://mcpkeys.techmavie.digital)) or locally over stdio.
 
 **Hosted endpoint:** `https://mcp.techmavie.digital/appstoreconnect/mcp/usr_YOUR_KEY`
 
@@ -21,7 +21,8 @@ An MCP (Model Context Protocol) server for Apple [App Store Connect](https://app
 | **Builds** | `asc_list_builds`, `asc_list_diagnostic_signatures` (hangs, disk writes, launches), `asc_get_diagnostic_logs`, `asc_list_asset_packs` |
 | **TestFlight** | beta groups, testers, feedback, crash reports and logs; `asc_create_beta_group`*, `asc_invite_beta_tester`*, add* or remove* testers in a group |
 | **Customer reviews** | `asc_list_customer_reviews` (filter by stars, country, answered), `asc_get_rating_summary` (the star rating per country), `asc_reply_to_review`**, `asc_delete_review_response`** |
-| **Reports** | `asc_get_sales_report`, `asc_get_finance_report` (returned as text with a summary), analytics report requests, reports, instances and files, `asc_get_analytics_status`, `asc_create_analytics_report_request`* |
+| **Reports** | `asc_get_sales_report`, `asc_get_finance_report` (returned as text with a summary) |
+| **Analytics** | `asc_get_analytics_report` (impressions, page views, downloads, installs, sessions in one call), `asc_get_analytics_status`, the step-by-step requests, reports, instances and files, `asc_get_analytics_report_data`, `asc_create_analytics_report_request`* |
 | **Team and provisioning** | `asc_list_users`, bundle IDs (list, get, create*), capabilities (list, enable*, disable**), devices (list, register*), certificates (list, get, create*, revoke**) |
 
 \* write tools, only with "Allow Write Tools". \*\* write tools that also preview until `confirm: true`. Full parameter reference: [TOOLS.md](TOOLS.md).
@@ -43,7 +44,7 @@ Releasing to customers, replying in public and changing prices are not things an
 - **Preview before acting.** Tools that send something to Apple or to customers, or can't be undone (submitting for review, releasing, public review replies, price and availability changes, deletions, revoking certificates), only return a preview unless the call says `confirm: true`. The assistant shows you the preview and asks first.
 - **Write tools are opt-in.** Without "Allow Write Tools" they aren't even listed; `?read_only=true` hides them for one client.
 - **No blind retries.** Only reads (and deletes) are retried. A change whose answer was lost (timeout, dropped connection, server error) is reported as **outcome unknown**, never repeated, and multi-step changes (like a submission) say exactly what was already done.
-- **Only Apple, only by ID.** The signed token only goes to `api.appstoreconnect.apple.com`, every ID is encoded into the URL, and no URL from a tool argument or from Apple's answers is ever fetched.
+- **Only Apple, only by ID.** The signed token only goes to `api.appstoreconnect.apple.com`, every ID is encoded into the URL, and no URL from a tool argument is ever fetched. The single link taken from Apple's answers is the short-lived download link of an analytics report file: read in the same call, only from Apple's hosts or Apple's Amazon S3 buckets, without the token, and never shown unless asked for.
 - **No files.** The server never reads or writes files: builds come from Xcode or Transporter, screenshots and previews from App Store Connect or CI, and reports are returned as text.
 - **Untrusted text is fenced.** Customer reviews, tester feedback and crash logs are shown as data and labelled so the model doesn't follow instructions inside them.
 
@@ -111,7 +112,7 @@ curl -X POST https://your-host/appstoreconnect/mcp \
 - **The API key's role** decides what works. App Manager covers most things; users, certificates and devices need Admin; reports need Sales or Finance. `asc_hello` shows whether the key works.
 - **The star rating** isn't in the App Store Connect API: it comes from Apple's public lookup API, per country.
 - **Sales reports** need your vendor number and lag a day; Apple has no report for days without sales.
-- **Analytics** (impressions, page views, sessions, retention) come in report files that Apple stores on Amazon S3. This server lists them, with a short-lived download link for you to open, but never downloads them itself: it only calls Apple's API hosts.
+- **Analytics** (impressions, page views, downloads, sessions, crashes) come from report files Apple produces once an analytics report request exists (`asc_create_analytics_report_request`, a day or two ahead). `asc_get_analytics_report` picks the report, reads its files from Apple's short-lived links and returns a summary with the dates the data really covers. Apple leaves out rows with fewer than five users.
 - **Uploading** builds, screenshots and previews isn't possible here: use Xcode, Transporter, CI or the website. Everything else about those files (order, deletion, poster frames, the asset library) is.
 - **Resetting the rating summary** is only possible on the App Store Connect website.
 

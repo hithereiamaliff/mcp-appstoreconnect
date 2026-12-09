@@ -218,7 +218,7 @@ BASE=https://your-domain/appstoreconnect
    curl -s $BASE/health
    ```
 
-2. Server card. It lists all 119 tools, with `requiresWriteAccess` on the 57 write tools:
+2. Server card. It lists all 121 tools, with `requiresWriteAccess` on the 57 write tools:
 
    ```bash
    curl -s $BASE/.well-known/mcp/server-card.json | head -c 600
@@ -280,7 +280,7 @@ BASE=https://your-domain/appstoreconnect
 
 - The API key lives only in memory for the request that uses it. It is never written to disk, logged or shared between users. Tokens are signed locally (ES256) and valid for 15 minutes; Apple refuses anything over 20.
 - The signed token only goes to `api.appstoreconnect.apple.com` (an allowlist checked on every request), and every ID from a tool argument is encoded as one path segment. Paging rebuilds the next request from Apple's cursor instead of fetching the URL Apple returns, and redirects are refused.
-- The only other host is Apple's public lookup API (`itunes.apple.com`, for the star rating). It gets no token, and its URL is fixed.
+- Two other kinds of host, neither of which gets the token: Apple's public lookup API (`itunes.apple.com`, for the star rating; fixed URL), and analytics report files. Those are downloaded from the short-lived links Apple puts in its own answer, in the same call, only from Apple's hosts or its `asp-<region>` Amazon S3 buckets over https, with redirects refused and the size capped before and after unzipping. No tool takes a link as input, and the links are not shown unless asked for.
 - The server never reads or writes local files for callers: no screenshot, preview or build uploads, no downloads to disk. Reports are returned as text.
 - Only reads and deletes are retried. A write whose answer was lost is reported as "outcome unknown", never repeated.
 - Without "Allow Write Tools" the write tools are not even listed. With it, the tools that send something to Apple or customers, or can't be undone, still only preview until called with `confirm: true`.

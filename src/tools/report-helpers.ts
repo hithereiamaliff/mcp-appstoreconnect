@@ -630,6 +630,153 @@ export function summarizeFinance(table: ReportTable, top = 10): FinanceSummary {
 }
 
 // =============================================================================
+// Analytics report files
+// =============================================================================
+//
+// An analytics report instance is stored as one or more files ("segments"),
+// each a gzip-compressed table with a header line. Some are separated by tabs,
+// some by commas, so the separator is read from the header (as mgcrea's
+// report reader does). Apple only publishes a row when at least five users
+// contributed to it, so a missing row is "too few users", not zero.
+
+/**
+ * Split one comma-separated line into cells. Handles quoted cells ("a, b") and
+ * doubled quotes inside them (""): names with commas are quoted.
+ */
+export function splitCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell.trim() === '') {
+      quoted = true;
+      cell = '';
+    } else if (ch === ',') {
+      cells.push(cell.trim());
+      cell = '';
+    } else cell += ch;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/** A report separated by tabs or commas (read from the header line), as a table. */
+export function parseDelimited(text: string): ReportTable {
+  const lines = text.split('\n').map(line => line.replace(/\r$/, ''));
+  const count = contentLineCount(lines);
+  if (count === 0) return { columns: [], rows: [] };
+  const header = lines[0];
+  if (header.split('\t').length >= header.split(',').length) return parseTsv(text);
+  return {
+    columns: splitCsvLine(header),
+    rows: lines
+      .slice(1, count)
+      .filter(line => line.trim() !== '')
+      .map(splitCsvLine),
+  };
+}
+
+/**
+ * Join the files of one report, dropping the header line Apple repeats at the
+ * top of each file: a leftover header would count as a data row.
+ */
+export function concatSegments(parts: string[]): string {
+  const [first, ...rest] = parts;
+  if (first === undefined) return '';
+  const header = first.split('\n')[0].trimEnd();
+  const bodies = rest.map(part => {
+    const lines = part.split('\n');
+    return (lines[0].trimEnd() === header ? lines.slice(1) : lines).join('\n');
+  });
+  return `${[first, ...bodies]
+    .map(part => part.replace(/\s+$/, ''))
+    .filter(part => part !== '')
+    .join('\n')}\n`;
+}
+
+/** Columns that say what was counted, in the order they are tried for the breakdown. */
+const ANALYTICS_TYPE_COLUMNS = ['Event', 'Download Type', 'Engagement Type', 'Source Type', 'Page Type'];
+
+/**
+ * Columns whose values are all numbers to add up: not dates, IDs or versions,
+ * and not "Unique …" counts, which overstate when added across days or rows.
+ */
+function analyticsMetricColumns(table: ReportTable): number[] {
+  return table.columns
+    .map((name, index) => ({ name, index }))
+    .filter(({ name, index }) => {
+      if (/date|identifier|\bid\b|version|build|year|month|week|^unique/i.test(name)) return false;
+      const values = table.rows.map(row => (row[index] ?? '').replace(/,/g, '').trim()).filter(v => v !== '');
+      return values.length > 0 && values.every(v => /^-?\d+(\.\d+)?$/.test(v));
+    })
+    .map(({ index }) => index);
+}
+
+export interface AnalyticsSummary {
+  row_count: number;
+  /** The dates the rows really cover (from the Date column), YYYY-MM-DD. */
+  first_date?: string;
+  last_date?: string;
+  duplicate_rows: number;
+  /** Sum of every number column (not "Unique …" ones). */
+  totals: Record<string, number>;
+  /** The main number (Apple's "Counts" when there is one) per kind of event, e.g. Impression / Page view. */
+  by_type?: { column: string; metric: string; values: Array<{ value: string; total: number }> };
+  /** The same per country (top ones). */
+  by_territory?: { metric: string; values: Array<{ value: string; total: number }> };
+}
+
+/** Totals of `metric` per value of `column`, biggest first. */
+function breakdown(table: ReportTable, column: number, metric: number, top: number): Array<{ value: string; total: number }> {
+  const totals = new Map<string, number>();
+  for (const row of table.rows) {
+    const key = cellOf(row, column) || '(empty)';
+    totals.set(key, (totals.get(key) ?? 0) + numberOf(cellOf(row, metric)));
+  }
+  return [...totals.entries()]
+    .map(([value, total]) => ({ value, total: roundMoney(total) }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, top);
+}
+
+/** Row count, the dates covered, totals, and the main number per kind of event and per country. */
+export function summarizeAnalytics(table: ReportTable, top = 10): AnalyticsSummary {
+  const dateIndex = table.columns.findIndex(name => name.trim().toLowerCase() === 'date');
+  const dates =
+    dateIndex >= 0
+      ? table.rows
+          .map(row => isoDate(cellOf(row, dateIndex)))
+          .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
+          .sort()
+      : [];
+  const metrics = analyticsMetricColumns(table);
+  const totals: Record<string, number> = {};
+  for (const index of metrics) totals[table.columns[index]] = roundMoney(table.rows.reduce((sum, row) => sum + numberOf(cellOf(row, index)), 0));
+
+  const counts = columnIndex(table, 'Counts');
+  const metric = counts >= 0 && metrics.includes(counts) ? counts : metrics[0];
+  const summary: AnalyticsSummary = { row_count: table.rows.length, duplicate_rows: duplicateRowCount(table), totals };
+  if (dates.length) {
+    summary.first_date = dates[0];
+    summary.last_date = dates[dates.length - 1];
+  }
+  if (metric !== undefined) {
+    const typeColumn = ANALYTICS_TYPE_COLUMNS.map(name => columnIndex(table, name)).find(i => i >= 0);
+    if (typeColumn !== undefined) summary.by_type = { column: table.columns[typeColumn], metric: table.columns[metric], values: breakdown(table, typeColumn, metric, top) };
+    const territory = columnIndex(table, 'Territory');
+    if (territory >= 0) summary.by_territory = { metric: table.columns[metric], values: breakdown(table, territory, metric, top) };
+  }
+  return summary;
+}
+
+// =============================================================================
 // Showing rows
 // =============================================================================
 

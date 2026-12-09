@@ -117,7 +117,9 @@ const lines: string[] = [
   '- **No files:** nothing is uploaded from or downloaded to local paths. Builds come from Xcode or Transporter, ' +
     'screenshots and previews from App Store Connect or CI; reports are returned as text.',
   '- **Only Apple:** the signed token only goes to `api.appstoreconnect.apple.com`; the star rating comes from Apple\'s ' +
-    'public lookup API (`itunes.apple.com`, no token). No URL from a tool argument or an Apple response is ever fetched.',
+    'public lookup API (`itunes.apple.com`, no token). No URL from a tool argument is ever fetched. The one link taken ' +
+    'from Apple\'s answers is the short-lived download link of an analytics report file, fetched in the same call from ' +
+    'Apple\'s hosts or Apple\'s Amazon S3 buckets only, without the token.',
   '- **Untrusted text is fenced:** customer reviews, tester feedback and crash logs are shown as data, not instructions.',
   '',
   '## Groups',

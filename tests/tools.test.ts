@@ -85,9 +85,9 @@ test('every destructive tool (sends to Apple or customers, or can\'t be undone) 
   }
 });
 
-test('the catalogue: 119 tools, 62 read-only, and exactly these 27 confirm-guarded ones', () => {
-  assert.equal(ALL_TOOLS.length, 119);
-  assert.equal(selectTools(false).length, 62);
+test('the catalogue: 121 tools, 64 read-only, and exactly these 27 confirm-guarded ones', () => {
+  assert.equal(ALL_TOOLS.length, 121);
+  assert.equal(selectTools(false).length, 64);
   const destructive = ALL_TOOLS.filter(t => t.annotations.destructiveHint && !t.annotations.idempotentHint).map(t => t.name).sort();
   assert.deepEqual(destructive, [
     'asc_apply_treatment',

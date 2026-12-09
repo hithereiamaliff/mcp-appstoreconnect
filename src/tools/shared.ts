@@ -55,7 +55,7 @@ export const TOOL_GROUPS: Record<ToolGroup, string> = {
   testflight: 'TestFlight: beta groups, testers, feedback and crash reports',
   reviews: 'Customer reviews, the star rating and developer responses',
   reports: 'Sales and finance reports',
-  analytics: 'App analytics reports (requests, reports, instances and their files)',
+  analytics: 'App analytics: impressions, product page views, downloads, installs, sessions and crashes from Apple\'s analytics reports',
   users: 'People on the App Store Connect team',
   provisioning: 'Bundle IDs and capabilities, devices and signing certificates',
 };

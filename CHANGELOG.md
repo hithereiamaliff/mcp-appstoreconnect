@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 (2026-12-10)
+
+Analytics numbers, not just links.
+
+- New `asc_get_analytics_report`: the numbers of an app's analytics in one call (impressions, product page views and conversion, downloads, installs and deletions, sessions). It picks the category's usual report and its newest instance, reads the files and returns the dates the data really covers, totals, the main count per event type and per country, and the first rows. MONTHLY reads the ONE_TIME_SNAPSHOT by default and never falls back to an ONGOING month silently (Apple's ONGOING monthly files have repeated a whole month). Ported from mgcrea's `get_analytics_report`.
+- New `asc_get_analytics_report_data`: the same summary and rows for one report instance you picked.
+- Decision (Aliff, 2026-12-10): analytics report files are the one exception to "only Apple's API hosts". They are downloaded only from the short-lived links in Apple's own answer, in the same call, only from Apple's hosts or its `asp-<region>` Amazon S3 buckets over https, without the token, with redirects refused and a size cap before and after unzipping. No tool takes a link as input.
+- `asc_list_analytics_report_segments` no longer shows the signed download links unless `include_download_links` is true (anyone holding one can read the file until it expires).
+- 121 tools (64 read-only).
+
 ## 1.0.0 (2026-12-10)
 
 First release.

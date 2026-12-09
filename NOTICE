@@ -38,7 +38,10 @@ Adapted from tag v0.33.0, commit 6d3fb7d4e6bdb89863d1ff4bb4e31b5ef52ae8d8
   src/tools/reports.ts        <- src/tools/reports.ts, src/reports/empty.ts,
                                  vendor.ts
   src/tools/report-helpers.ts <- src/reports/period.ts, tsv.ts, salesfilter.ts
-  src/tools/analytics.ts      <- src/tools/analytics.ts, src/reports/walk.ts
+  src/tools/analytics.ts      <- src/tools/analytics.ts (including
+                                 get_analytics_report and
+                                 download_analytics_report_segment),
+                                 src/reports/walk.ts, tsv.ts (concatSegments)
   src/tools/users.ts          <- src/tools/users.ts
   src/tools/provisioning.ts   <- src/tools/bundleids.ts, devices.ts,
                                  certificates.ts
@@ -51,7 +54,8 @@ writes are never retried after a timeout or server error (only reads and
 deletes are, and 429 for any method); nothing is read from or written to local
 files (no savePath, no uploads from paths, no listing export/apply, reports
 returned inline); every ID in a URL path is encoded; paging rebuilds requests
-from Apple's cursor instead of fetching the next URL; analytics report files on
-Amazon S3 are not downloaded; tools that send something to Apple or customers,
-or can't be undone, preview until confirm: true.
+from Apple's cursor instead of fetching the next URL; analytics report files
+are read only from the links in Apple's own answer, without the token, and their
+links are not shown unless asked for; tools that send something to Apple or
+customers, or can't be undone, preview until confirm: true.
 --------------------------------------------------------------------------------

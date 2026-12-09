@@ -87,6 +87,7 @@ await check('beta groups', 'asc_list_beta_groups', { app_id: app, limit: 5 });
 await check('customer reviews', 'asc_list_customer_reviews', { app_id: app, limit: 5 });
 await check('star rating (public lookup)', 'asc_get_rating_summary', { app_id: app });
 await check('analytics status', 'asc_get_analytics_status', { app_id: app });
+await check('analytics numbers (engagement, newest daily instance)', 'asc_get_analytics_report', { app_id: app, category: 'APP_STORE_ENGAGEMENT', max_rows: 5 });
 await check('users', 'asc_list_users', { limit: 5 });
 await check('bundle IDs', 'asc_list_bundle_ids', { limit: 5 });
 if (process.env.ASC_VENDOR_NUMBER) {

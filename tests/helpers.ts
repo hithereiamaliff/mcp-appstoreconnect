@@ -14,11 +14,14 @@
  *   assert.equal(apple.calls('PATCH', /appStoreVersions/).length, 0);
  *
  * Routes are keyed "METHOD /decoded/path" (no query string). Unknown routes get
- * Apple's 404 answer. Any host other than Apple's API (and the public lookup
- * API) throws, so a test fails if the server ever sends a request somewhere else.
+ * Apple's 404 answer. Report file links are keyed "GET https://host/path" (see
+ * fakeApple). Any host other than Apple's API, the public lookup API and the
+ * report file hosts throws, so a test fails if the server ever sends a request
+ * somewhere else.
  */
 
 import { createVerify, generateKeyPairSync } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createAscServer, type CreateServerOptions } from '../src/index.js';
@@ -180,6 +183,15 @@ export function fakeApple(routes: Record<string, Responder> = {}, options: { app
       if (route) return route(req);
       return json({ resultCount: 0, results: [] });
     }
+    // Apple's report files (pre-signed links on S3 or Apple's hosts): routes keyed "GET https://host/path".
+    // Like S3, a request that also carries an Authorization header is refused, so a test fails if the token
+    // is ever sent there; an unknown link answers like an expired one.
+    if (req.host !== 'api.appstoreconnect.apple.com' && DOWNLOAD_HOST.test(req.host)) {
+      if (req.headers.authorization) return text('<Error><Code>InvalidArgument</Code><Message>Only one auth mechanism allowed</Message></Error>', 400, 'application/xml');
+      const route = routes[`GET https://${req.host}${req.path}`];
+      if (route) return route(req);
+      return text('<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>', 403, 'application/xml');
+    }
     if (req.host !== 'api.appstoreconnect.apple.com') throw new Error(`Unexpected request to ${req.url}`);
     const problem = tokenProblem(req.headers.authorization);
     if (problem) return appleError(401, 'NOT_AUTHORIZED', `Authentication credentials are missing or invalid (${problem}).`);
@@ -195,13 +207,23 @@ export function fakeApple(routes: Record<string, Responder> = {}, options: { app
     return appleError(404, 'NOT_FOUND', `The path provided does not match a defined resource type (${req.method} ${req.path}).`);
   }) as typeof fetch;
 
-  /** Calls to Apple's API (not the public lookup host). */
+  /** Calls to Apple's API (not the public lookup host or report file hosts). */
   const apiCalls = () => requests.filter(r => r.host === 'api.appstoreconnect.apple.com');
+  /** Report file downloads (pre-signed links). */
+  const downloads = () => requests.filter(r => r.host !== 'api.appstoreconnect.apple.com' && r.host !== 'itunes.apple.com');
   /** Calls whose method and path match, e.g. calls('PATCH', /appStoreVersions/). */
   const calls = (method: string, path: RegExp) => apiCalls().filter(r => r.method === method && path.test(r.path));
   /** Calls that change something (anything but GET). */
   const writes = () => apiCalls().filter(r => r.method !== 'GET');
-  return { fetch: fn, requests, apiCalls, calls, writes };
+  return { fetch: fn, requests, apiCalls, calls, writes, downloads };
+}
+
+/** Hosts the fake serves report files from: Apple's S3 buckets and Apple's own domain. */
+const DOWNLOAD_HOST = /^asp-[a-z0-9-]+\.s3([.-][a-z0-9-]+)*\.amazonaws\.com$|(^|\.)apple\.com$/;
+
+/** A report file as Apple's S3 bucket serves it (gzip). */
+export function gzipFile(content: string): Response {
+  return new Response(gzipSync(content), { status: 200, headers: { 'content-type': 'application/octet-stream' } });
 }
 
 /** Connect an MCP client to a fresh server over an in-memory transport (test key, default app, writes on). */

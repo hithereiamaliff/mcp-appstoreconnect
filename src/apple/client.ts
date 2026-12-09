@@ -22,9 +22,17 @@
  *      next request from the opaque cursor instead of fetching the "next" URL
  *      Apple sends back. Redirects are refused.
  *
- * The one other host is Apple's public iTunes lookup API (itunes.apple.com),
- * the only place the App Store star rating is published. It gets no token and
- * its URL is fixed; only a numeric app ID and a country code are filled in.
+ * Two other kinds of host, neither of which ever gets the token:
+ *   - Apple's public iTunes lookup API (itunes.apple.com), the only place the
+ *     App Store star rating is published. Its URL is fixed; only a numeric app
+ *     ID and a country code are filled in.
+ *   - Analytics report files. Apple stores them on Amazon S3 and hands out a
+ *     short-lived, pre-signed link for each one inside an API answer. The ONE
+ *     exception to "never fetch a URL from a response": downloadSignedFile()
+ *     takes such a link only from Apple's own answer in the same tool call
+ *     (never from a tool argument), only for https on Apple's hosts or Apple's
+ *     "asp-<region>" S3 buckets, sends no credentials (the link carries its own
+ *     signature), refuses redirects and caps the size before and after unzipping.
  *
  * The server never reads or writes local files: reports are returned as text,
  * nothing is uploaded from disk.
@@ -43,6 +51,39 @@ export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([API_HOST]);
 /** Apple's public, unauthenticated lookup API (App Store star ratings). */
 export const LOOKUP_URL = 'https://itunes.apple.com/lookup';
 export const LOOKUP_HOST = 'itunes.apple.com';
+
+/**
+ * Hosts Apple serves pre-signed report files from (analytics report segments):
+ * Apple's own domain, and Apple's "asp-<region>" buckets on Amazon S3 (as in
+ * asp-us-west-2.s3.amazonaws.com or asp-us-west-2.s3.us-west-2.amazonaws.com).
+ * mgcrea/mcp-appstore-connect found segments are served from those buckets.
+ * Anything else is refused: if Apple ever moves the files, downloads fail with
+ * a clear error instead of following an unknown host.
+ */
+export const SIGNED_FILE_HOSTS: readonly RegExp[] = [/^([a-z0-9-]+\.)*apple\.com$/, /^asp-[a-z0-9-]+\.s3([.-][a-z0-9-]+)*\.amazonaws\.com$/];
+
+/**
+ * Check a pre-signed download link taken from Apple's answer: https, one of
+ * SIGNED_FILE_HOSTS, default port, no user name or password. Error messages
+ * name only the host, never the link (its signature grants access).
+ */
+export function assertSignedFileUrl(link: string): URL {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    throw new AscError('upstream', 'Apple returned a report file link that is not a valid web address.');
+  }
+  if (url.protocol !== 'https:' || url.port !== '' || url.username || url.password || !SIGNED_FILE_HOSTS.some(host => host.test(url.hostname))) {
+    throw new AscError(
+      'upstream',
+      `Refusing to download a report file from ${url.protocol}//${url.host}: this server only downloads Apple's report ` +
+        "files from Apple's own hosts and Apple's Amazon S3 buckets (https). If Apple has moved its files, the allowlist " +
+        'in src/apple/client.ts needs the new host.',
+    );
+  }
+  return url;
+}
 
 const USER_AGENT = `mcp-appstoreconnect/${SERVER_VERSION}`;
 
@@ -141,6 +182,8 @@ interface SendOptions {
   write: boolean;
   /** Send the signed token (only to the API host). */
   auth: boolean;
+  /** Turns a final error status into an AscError, for hosts that don't answer like Apple's API. */
+  mapError?: (status: number) => AscError;
 }
 
 export class AscClient {
@@ -235,16 +278,35 @@ export class AscClient {
   async downloadReport(path: string, query: Query): Promise<string> {
     const url = this.buildUrl(path, query);
     const res = await this.send('GET', url, { accept: 'application/a-gzip', repeatable: true, write: false, auth: true });
-    const bytes = await this.readBytes(res, this.maxReportBytes, 'report');
-    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
-      try {
-        return gunzipSync(bytes, { maxOutputLength: this.maxReportBytes }).toString('utf8');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw this.tooLarge('report');
-        throw new AscError('upstream', 'Apple sent a report that could not be decompressed. Try again in a moment.');
-      }
-    }
-    return bytes.toString('utf8');
+    return this.decodeReport(await this.readBytes(res, this.maxReportBytes, 'report'));
+  }
+
+  /**
+   * Download one analytics report file from the pre-signed link Apple put in
+   * its answer (see the note at the top of this file). Call it ONLY with a link
+   * read from Apple's response in the same tool call, never with a tool
+   * argument. No token is sent: the link carries its own short-lived signature.
+   * Retried like any read (it changes nothing), except when the link was
+   * refused (expired), which a retry can't fix.
+   */
+  async downloadSignedFile(link: string): Promise<string> {
+    const url = assertSignedFileUrl(link);
+    const res = await this.send('GET', url, {
+      accept: '*/*',
+      repeatable: true,
+      write: false,
+      auth: false,
+      mapError: status =>
+        status === 401 || status === 403
+          ? new AscError(
+              'upstream',
+              `The report file's download link was refused (HTTP ${status}): Apple's links expire within minutes. Call the ` +
+                'tool again: it asks Apple for fresh links.',
+              status,
+            )
+          : new AscError('upstream', `Downloading the report file from ${url.host} failed (HTTP ${status}). Try again in a moment.`, status),
+    });
+    return this.decodeReport(await this.readBytes(res, this.maxReportBytes, 'report'));
   }
 
   /**
@@ -318,12 +380,33 @@ export class AscClient {
         return new Response(null, { status: 204 });
       }
 
+      if (opts.mapError) {
+        await res.body?.cancel().catch(() => undefined);
+        throw opts.mapError(res.status);
+      }
       throw apiError(res.status, await this.readErrorBody(res), {
         account: this.options.account,
         credentialHint: this.options.credentialHint,
         write: opts.write,
       });
     }
+  }
+
+  /**
+   * A report's bytes as text: gzip is recognised by its first two bytes (Apple
+   * doesn't always say so in the headers) and unzipped with a cap, because a
+   * small compressed file can unpack to something huge.
+   */
+  private decodeReport(bytes: Buffer): string {
+    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      try {
+        return gunzipSync(bytes, { maxOutputLength: this.maxReportBytes }).toString('utf8');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw this.tooLarge('report');
+        throw new AscError('upstream', 'Apple sent a report that could not be decompressed. Try again in a moment.');
+      }
+    }
+    return bytes.toString('utf8');
   }
 
   /** Read a JSON body within the size limit. Empty bodies (204, some DELETEs) give undefined. */

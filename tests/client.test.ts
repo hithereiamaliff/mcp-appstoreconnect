@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import { credentialsFromFields, TokenProvider } from '../src/apple/auth.js';
 import { AscClient, assertAllowedUrl, seg } from '../src/apple/client.js';
 import { AscError, hasAppleError } from '../src/apple/errors.js';
-import { APP_ID, appleError, CREDENTIALS, empty, fakeApple, json, text } from './helpers.js';
+import { APP_ID, appleError, CREDENTIALS, empty, fakeApple, gzipFile, json, text } from './helpers.js';
 
 function client(fetchImpl: typeof fetch, extra: Partial<ConstructorParameters<typeof AscClient>[0]> = {}) {
   return new AscClient({
@@ -212,6 +212,57 @@ test('an endpoint with its own JSON media type can ask for it; non-JSON types ar
   assert.equal(apple.apiCalls()[0].headers.accept, 'application/vnd.apple.diagnostic-logs+json');
   await assert.rejects(c.request('GET', '/v1/apps', { accept: 'text/html' }), /only JSON answers are read/);
   assert.equal(apple.apiCalls().length, 1, 'nothing is sent for a refused media type');
+});
+
+test('report files come only from Apple-issued links on Apple\'s hosts or S3 buckets, without the token', async () => {
+  const csv = 'Date,Event,Counts\n2026-12-01,Impression,10\n';
+  let flaky = 0;
+  const apple = fakeApple({
+    'GET https://asp-us-west-2.s3.amazonaws.com/seg/1.csv.gz': () => gzipFile(csv),
+    'GET https://asp-eu-west-1.s3.eu-west-1.amazonaws.com/seg/2.csv': () => text(csv),
+    'GET https://analytics-files.apple.com/seg/3.gz': () => gzipFile(csv),
+    'GET https://asp-us-west-2.s3.amazonaws.com/seg/flaky': () => (++flaky < 2 ? text('<Error>SlowDown</Error>', 503, 'application/xml') : gzipFile(csv)),
+  });
+  const c = client(apple.fetch);
+  assert.equal(await c.downloadSignedFile('https://asp-us-west-2.s3.amazonaws.com/seg/1.csv.gz?X-Amz-Signature=abc&X-Amz-Expires=300'), csv, 'gzip is unpacked');
+  assert.equal(await c.downloadSignedFile('https://asp-eu-west-1.s3.eu-west-1.amazonaws.com/seg/2.csv?X-Amz-Signature=abc'), csv, 'a plain file is returned as is');
+  assert.equal(await c.downloadSignedFile('https://analytics-files.apple.com/seg/3.gz'), csv);
+  assert.equal(await c.downloadSignedFile('https://asp-us-west-2.s3.amazonaws.com/seg/flaky'), csv);
+  assert.equal(flaky, 2, 'a download changes nothing, so a server error is retried');
+  assert.equal(apple.downloads().length, 5);
+  assert.ok(apple.downloads().every(r => r.headers.authorization === undefined), 'the token never goes to a file host');
+  assert.equal(apple.apiCalls().length, 0);
+
+  // Anything but https on Apple's hosts or Apple's asp-<region> buckets is refused before any request.
+  for (const bad of [
+    'http://asp-us-west-2.s3.amazonaws.com/seg/1.csv.gz',
+    'https://evil.example.com/seg/1.csv.gz',
+    'https://asp-us-west-2.s3.amazonaws.com.evil.com/seg/1.csv.gz',
+    'https://someone-elses-bucket.s3.amazonaws.com/seg/1.csv.gz',
+    'https://s3.amazonaws.com/asp-us-west-2/seg/1.csv.gz',
+    'https://evilapple.com/seg/1.csv.gz',
+    'https://apple.com.evil.com/seg/1.csv.gz',
+    'https://asp-us-west-2.s3.amazonaws.com:8443/seg/1.csv.gz',
+    'https://user:pw@asp-us-west-2.s3.amazonaws.com/seg/1.csv.gz',
+    'not a link',
+  ]) {
+    await assert.rejects(c.downloadSignedFile(bad), (e: Error) => e instanceof AscError && /Refusing to download|not a valid web address/.test(e.message) && !e.message.includes('/seg/'), bad);
+  }
+  assert.equal(apple.downloads().length, 5, 'nothing was requested for a refused link');
+});
+
+test('an expired report link is explained, not retried, and its signature never appears in messages', async () => {
+  const apple = fakeApple();
+  await assert.rejects(client(apple.fetch).downloadSignedFile('https://asp-us-west-2.s3.amazonaws.com/seg/old.gz?X-Amz-Signature=secret-sig'), (e: Error) => {
+    assert.ok(e instanceof AscError);
+    assert.match(e.message, /expire within minutes/);
+    assert.ok(!e.message.includes('secret-sig'));
+    return true;
+  });
+  assert.equal(apple.downloads().length, 1, 'a refused link is not tried again');
+
+  const huge = fakeApple({ 'GET https://asp-us-west-2.s3.amazonaws.com/seg/big.gz': () => gzipFile('x'.repeat(5000)) });
+  await assert.rejects(client(huge.fetch, { maxReportBytes: 1000 }).downloadSignedFile('https://asp-us-west-2.s3.amazonaws.com/seg/big.gz'), /larger than this server's/);
 });
 
 test('the public rating lookup sends no token and only takes a numeric ID and a country', async () => {
