@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3 (2026-12-10)
+
+- `AD_ATTRIBUTION_KIT_ANALYTICS` now works against Apple. Apple labels reports with this category but refuses it as a filter value, so in 1.1.2 Apple answered with an error. The server now reads the reports without that filter and keeps the category itself. `asc_list_analytics_reports` returns all of that category's reports in one answer, up to `limit`, without a `page_token`.
+
 ## 1.1.2 (2026-12-10)
 
 Analytics, checked against the reports Apple lists for a real app.

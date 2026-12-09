@@ -268,7 +268,7 @@ test('MONTHLY reads the snapshot by default and never falls back to an ONGOING m
   await third.close();
 });
 
-test("Apple's real report names: Commerce picks App Downloads, ad attribution picks Ad Conversions, names match trimmed", async () => {
+test("Apple's real report names and categories: App Downloads, Ad Conversions (filtered here), names match trimmed", async () => {
   // Names and categories as a live account returned them (December 2026). In each category the first report listed has
   // data too, so a wrong "usual report" name would pick that one instead.
   const byCategory: Record<string, ReturnType<typeof report>[]> = {
@@ -280,9 +280,17 @@ test("Apple's real report names: Commerce picks App Downloads, ad attribution pi
       report('r-trial', 'Developer Reported D60 Free Trial Subscriptions ', 'AD_ATTRIBUTION_KIT_ANALYTICS'),
     ],
   };
+  const everyReport = Object.values(byCategory).flat();
   const routes: Record<string, Responder> = {
     [`GET /v1/apps/${APP_ID}/analyticsReportRequests`]: () => json({ data: [request('req-on', 'ONGOING')] }),
-    'GET /v1/analyticsReportRequests/req-on/reports': req => json({ data: byCategory[req.query.get('filter[category]') ?? ''] ?? [] }),
+    // Like Apple: it labels reports AD_ATTRIBUTION_KIT_ANALYTICS but refuses that value as a filter.
+    'GET /v1/analyticsReportRequests/req-on/reports': req => {
+      const category = req.query.get('filter[category]');
+      if (category === 'AD_ATTRIBUTION_KIT_ANALYTICS') {
+        return appleError(400, 'PARAMETER_ERROR.INVALID', "'AD_ATTRIBUTION_KIT_ANALYTICS' is not a valid filter value.");
+      }
+      return json({ data: category ? everyReport.filter(r => r.attributes.category === category) : everyReport });
+    },
   };
   for (const id of ['buy', 'dl', 'd7', 'ad', 'trial']) {
     routes[`GET /v1/analyticsReports/r-${id}/instances`] = () => json({ data: [instance(`i-${id}`, 'DAILY', '2026-12-09')] });
@@ -300,7 +308,9 @@ test("Apple's real report names: Commerce picks App Downloads, ad attribution pi
   const ads = await call('asc_get_analytics_report', { category: 'AD_ATTRIBUTION_KIT_ANALYTICS', response_format: 'json' });
   assert.equal(ads.isError, false, ads.text);
   assert.equal(ads.json.selection.report_name, 'Ad Conversions');
-  assert.ok(apple.calls('GET', /reports$/).some(r => r.query.get('filter[category]') === 'AD_ATTRIBUTION_KIT_ANALYTICS'));
+  const reportCalls = apple.calls('GET', /reports$/);
+  assert.ok(reportCalls.every(r => r.query.get('filter[category]') !== 'AD_ATTRIBUTION_KIT_ANALYTICS'), 'never sent to Apple as a filter');
+  assert.ok(reportCalls.some(r => r.query.get('filter[category]') === 'COMMERCE'), 'the categories Apple accepts are still filtered by Apple');
 
   const trial = await call('asc_get_analytics_report', {
     category: 'AD_ATTRIBUTION_KIT_ANALYTICS',
@@ -312,7 +322,14 @@ test("Apple's real report names: Commerce picks App Downloads, ad attribution pi
 
   const listed = await call('asc_list_analytics_reports', { report_request_id: 'req-on', category: 'AD_ATTRIBUTION_KIT_ANALYTICS', response_format: 'json' });
   assert.equal(listed.isError, false, listed.text);
-  assert.equal(listed.json.count, 3);
+  assert.deepEqual(listed.json.reports.map((r: { id: string }) => r.id), ['r-d7', 'r-ad', 'r-trial'], 'only that category, filtered here');
+  const cut = await call('asc_list_analytics_reports', { report_request_id: 'req-on', category: 'AD_ATTRIBUTION_KIT_ANALYTICS', limit: 2 });
+  assert.equal(cut.isError, false, cut.text);
+  assert.match(cut.text, /Showing 2 of 3 reports\./);
+  assert.match(cut.text, /Raise limit \(up to 200\) to see the other 1:/);
+  const token = await call('asc_list_analytics_reports', { report_request_id: 'req-on', category: 'AD_ATTRIBUTION_KIT_ANALYTICS', page_token: 'Mg' });
+  assert.equal(token.isError, true);
+  assert.match(token.text, /page_token doesn't apply/);
   const status = await call('asc_get_analytics_status', { category: 'AD_ATTRIBUTION_KIT_ANALYTICS', response_format: 'json' });
   assert.equal(status.isError, false, status.text);
   assert.equal(status.json.reports, 3);

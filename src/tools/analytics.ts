@@ -21,7 +21,7 @@
 
 import { z } from 'zod';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { AscClient } from '../apple/client.js';
+import type { AscClient, Page } from '../apple/client.js';
 import { seg } from '../apple/client.js';
 import { AscError, InputError } from '../apple/errors.js';
 import { attributesOf, compact, flatten, resourceOf, type JsonApiResource, type Rec } from '../apple/jsonapi.js';
@@ -48,8 +48,20 @@ import {
   writeResult,
 } from './shared.js';
 
-/** Apple's analytics report categories (filter[category]), as a live account returns them (checked December 2026). */
+/** Apple's analytics report categories, as Apple labels its reports (checked against a live account, December 2026). */
 const REPORT_CATEGORIES = ['APP_USAGE', 'APP_STORE_ENGAGEMENT', 'COMMERCE', 'AD_ATTRIBUTION_KIT_ANALYTICS', 'FRAMEWORK_USAGE', 'PERFORMANCE'] as const;
+
+/**
+ * The categories Apple accepts in filter[category]. It labels reports AD_ATTRIBUTION_KIT_ANALYTICS but refuses that
+ * value as a filter (PARAMETER_ERROR.INVALID, December 2026), so that category is filtered here, after fetching.
+ */
+const APPLE_FILTER_CATEGORIES: ReadonlySet<string> = new Set(['APP_USAGE', 'APP_STORE_ENGAGEMENT', 'COMMERCE', 'FRAMEWORK_USAGE', 'PERFORMANCE']);
+
+/** filter[category] to send to Apple: nothing for a category Apple refuses (the caller filters with inCategory). */
+const appleCategoryFilter = (category: string | undefined) => (category !== undefined && APPLE_FILTER_CATEGORIES.has(category) ? category : undefined);
+
+/** Whether a report is in the category asked for (every report when none was). */
+const inCategory = (category: string | undefined) => (report: JsonApiResource) => category === undefined || attributesOf(report).category === category;
 const GRANULARITIES = ['DAILY', 'WEEKLY', 'MONTHLY'] as const;
 const ACCESS_TYPES = ['ONGOING', 'ONE_TIME_SNAPSHOT'] as const;
 
@@ -155,15 +167,28 @@ export const listAnalyticsReports = defineTool({
   },
   annotations: READ_ONLY,
   async handler(args, ctx) {
-    const page = await ctx
-      .getClient()
-      .page(`/v1/analyticsReportRequests/${seg(args.report_request_id)}/reports`, compact({ 'filter[category]': args.category, 'filter[name]': args.name }), {
-        limit: args.limit,
-        cursor: args.page_token,
-      });
+    const client = ctx.getClient();
+    const path = `/v1/analyticsReportRequests/${seg(args.report_request_id)}/reports`;
+    const query = compact({ 'filter[category]': appleCategoryFilter(args.category), 'filter[name]': args.name });
+    const notes: string[] = [];
+    let page: Page;
+    if (args.category !== undefined && appleCategoryFilter(args.category) === undefined) {
+      // Apple refuses this category as a filter: read every report and keep the category here, in one answer.
+      if (args.page_token) throw new InputError(`page_token doesn't apply to ${args.category}: all of its reports come in one answer. Leave page_token out.`);
+      const everything = await client.all(path, query);
+      const matches = everything.items.filter(inCategory(args.category));
+      page = { doc: {}, items: matches.slice(0, args.limit), total: matches.length };
+      if (matches.length > args.limit) {
+        notes.push(`Raise limit (up to 200) to see the other ${formatNumber(matches.length - args.limit)}: Apple can't filter by ${args.category}, so there is no page_token for it.`);
+      }
+      if (everything.truncated) notes.push('Only the first 2,000 reports of this request were read.');
+    } else {
+      page = await client.page(path, query, { limit: args.limit, cursor: args.page_token });
+    }
     return listResult(args.response_format, {
       title: `Analytics reports of request ${args.report_request_id}`,
       page,
+      notes,
       what: 'reports',
       columns: [
         ['Name', row => row.name],
@@ -462,12 +487,15 @@ async function walkAnalytics(
   const requestOf = new Map<string, JsonApiResource>();
   if (!requests.length) return { requests, accessTypes, reports: [], probed: [], instances: [], excluded: 0, requestOf, partial: false };
 
-  const reportLists = await Promise.all(requests.map(r => client.all(`/v1/analyticsReportRequests/${seg(r.id)}/reports`, compact({ 'filter[category]': opts.category }))));
+  // A category Apple refuses as a filter value (see APPLE_FILTER_CATEGORIES) is filtered here instead.
+  const reportLists = await Promise.all(
+    requests.map(r => client.all(`/v1/analyticsReportRequests/${seg(r.id)}/reports`, compact({ 'filter[category]': appleCategoryFilter(opts.category) }))),
+  );
   reportLists.forEach((list, i) => {
     for (const report of list.items) requestOf.set(report.id, requests[i]);
   });
   let partial = reportLists.some(list => list.truncated);
-  const allReports = reportLists.flatMap(list => list.items);
+  const allReports = reportLists.flatMap(list => list.items).filter(inCategory(opts.category));
   const filtering = opts.category === undefined && !opts.includeFrameworkUsage;
   const excluded = filtering ? allReports.filter(isFrameworkUsage).length : 0;
   const reports = filtering ? allReports.filter(r => !isFrameworkUsage(r)) : allReports;
