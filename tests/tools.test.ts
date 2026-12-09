@@ -295,7 +295,7 @@ test('asc_list_live_versions covers every app and reports a failing app instead 
   const { call, close } = await connect({ fetchImpl: apple.fetch });
   const md = await call('asc_list_live_versions', { include_in_progress: true });
   assert.match(md.text, /\| Example App \| com\.example\.app \| IOS \| 1\.1 \| 110 \| 16\.0 \|/);
-  assert.match(md.text, /\| Example App \| com\.example\.app \| IOS \| 1\.2 \(waiting for review\) \| 120 \|/);
+  assert.match(md.text, /\| Example App \| com\.example\.app \| IOS \| 1\.2 \(waiting for review\) \| 120 \| 17\.0 \| 2026-10-30 08:00 UTC \|/, 'an in-progress build shows its upload date too');
   assert.match(md.text, /\| Other App \| com\.example\.other \|  \| error: Apple refused the request/);
   assert.match(md.text, /1 app could not be read/);
   const js = await call('asc_list_live_versions', { response_format: 'json', app_ids: [BUNDLE_ID] });

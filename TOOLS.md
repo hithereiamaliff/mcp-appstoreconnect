@@ -1326,7 +1326,7 @@ Uploaded builds, their diagnostics and background asset packs.
 
 **List builds**
 
-List the builds uploaded for an app, newest first: build number, version, platform, processing state, upload and expiry dates, minimum OS and whether export compliance (encryption) was answered. Filter by version, build number or state, e.g. the newest VALID build to send to TestFlight. VALID only means Apple finished processing it, not that it is on the App Store: the build customers have is the one attached to the live version (asc_get_app shows it), often older than the newest build here.
+List the builds uploaded for an app, newest first: build number, version, platform, processing state, upload and expiry dates, minimum OS and the export compliance answer (uses non-exempt encryption: yes, no or not answered). Filter by version, build number or state, e.g. the newest VALID build to send to TestFlight. VALID only means Apple finished processing it, not that it is on the App Store: the build customers have is the one attached to the live version (asc_get_app shows it), often older than the newest build here.
 
 - **Behaviour:** Read-only.
 

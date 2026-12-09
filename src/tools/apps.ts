@@ -320,7 +320,7 @@ export const listLiveVersions = defineTool({
             }
             if (!row.live.length) tableRows.push([row.name, row.bundle_id, '', 'nothing live', '', '', '']);
             for (const v of row.live) tableRows.push([row.name, row.bundle_id, v.platform, v.versionString, buildOf(v)?.version ?? 'no build', buildOf(v)?.minOsVersion, fmtDate(buildOf(v)?.uploadedDate)]);
-            for (const v of row.in_progress ?? []) tableRows.push([row.name, row.bundle_id, v.platform, `${String(v.versionString)} (${stateOf(v).toLowerCase().replace(/_/g, ' ')})`, buildOf(v)?.version ?? 'no build yet', buildOf(v)?.minOsVersion, '']);
+            for (const v of row.in_progress ?? []) tableRows.push([row.name, row.bundle_id, v.platform, `${String(v.versionString)} (${stateOf(v).toLowerCase().replace(/_/g, ' ')})`, buildOf(v)?.version ?? 'no build yet', buildOf(v)?.minOsVersion, fmtDate(buildOf(v)?.uploadedDate)]);
           }
           lines.push(table(['App', 'Bundle ID', 'Platform', 'Version', 'Build', 'Minimum OS', 'Build uploaded'], tableRows));
         }

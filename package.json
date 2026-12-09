@@ -1,6 +1,6 @@
 {
   "name": "mcp-appstoreconnect",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "MCP server for Apple App Store Connect: apps and versions, App Review submissions and releases, phased releases, store listings and localizations, pricing and in-app purchases, screenshots and previews, builds and TestFlight, customer reviews and replies, sales, finance and analytics reports, users and provisioning. Hosted via mcp-key-service or run locally over stdio.",
   "type": "module",
   "main": "dist/index.js",

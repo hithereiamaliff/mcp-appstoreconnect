@@ -45,8 +45,11 @@ test('asc_list_builds lists builds newest first with version, platform and expor
   const md = await call('asc_list_builds');
   assert.equal(md.isError, false, md.text);
   assert.match(md.text, /### Builds of app 1234567890/);
-  assert.match(md.text, /\| 120 \| 1\.2\.0 \| IOS \| VALID \| 2026-12-01 08:00 UTC \| 2027-03-01 08:00 UTC \| 16\.0 \| not set \| b1 \|/);
+  // The column shows the export compliance answer itself; only a missing answer reads "not answered".
+  assert.match(md.text, /\| Minimum OS \| Uses non-exempt encryption \| Build ID \|/);
+  assert.match(md.text, /\| 120 \| 1\.2\.0 \| IOS \| VALID \| 2026-12-01 08:00 UTC \| 2027-03-01 08:00 UTC \| 16\.0 \| not answered \| b1 \|/);
   assert.match(md.text, /\| 119 \| 1\.2\.0 \| IOS \| PROCESSING \|.*\| no \| b2 \|/);
+  assert.ok(!md.text.includes('Encryption answered'));
   assert.ok(!md.text.includes('| App |'), 'no app column for a single app');
   const req = apple.calls('GET', /^\/v1\/builds$/)[0];
   assert.equal(req.query.get('filter[app]'), APP_ID);

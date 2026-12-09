@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 (2026-12-10)
+
+Fixes found while testing against a real account.
+
+- `asc_list_builds`: the column "Encryption answered" showed the export compliance answer itself, so "no" (no non-exempt encryption) read as "never answered". It is now "Uses non-exempt encryption" with yes, no or "not answered".
+- `asc_list_live_versions`: a version still being prepared or reviewed now shows its build's upload date too.
+
 ## 1.1.0 (2026-12-10)
 
 Analytics numbers, not just links.

@@ -79,11 +79,15 @@ export function multiAppNote(appIds: string[], hasMore: boolean): string | undef
   );
 }
 
-/** "yes" / "no" / "not set" for Apple's optional booleans (null means nobody answered yet). */
-function yesNoUnset(value: unknown): string {
+/**
+ * The export compliance answer of a build, for the "Uses non-exempt encryption"
+ * column: "yes" / "no" is the answer itself; "not answered" (Apple's null) means
+ * nobody answered yet, which blocks TestFlight and App Review for that build.
+ */
+function encryptionAnswer(value: unknown): string {
   if (value === true) return 'yes';
   if (value === false) return 'no';
-  return 'not set';
+  return 'not answered';
 }
 
 // =============================================================================
@@ -96,7 +100,7 @@ export const listBuilds = defineTool({
   group: 'builds',
   description:
     'List the builds uploaded for an app, newest first: build number, version, platform, processing state, upload and ' +
-    'expiry dates, minimum OS and whether export compliance (encryption) was answered. Filter by version, build ' +
+    'expiry dates, minimum OS and the export compliance answer (uses non-exempt encryption: yes, no or not answered). Filter by version, build ' +
     'number or state, e.g. the newest VALID build to send to TestFlight. VALID only means Apple finished processing ' +
     'it, not that it is on the App Store: the build customers have is the one attached to the live version ' +
     '(asc_get_app shows it), often older than the newest build here.',
@@ -159,7 +163,7 @@ export const listBuilds = defineTool({
         ['Uploaded', row => fmtDate(row.uploadedDate)],
         ['Expires', row => (row.expired ? 'expired' : fmtDate(row.expirationDate))],
         ['Minimum OS', row => row.minOsVersion],
-        ['Encryption answered', row => yesNoUnset(row.usesNonExemptEncryption)],
+        ['Uses non-exempt encryption', row => encryptionAnswer(row.usesNonExemptEncryption)],
         ...(multi ? ([['App', (row: Rec) => row.app_id]] as Array<[string, (row: Rec) => unknown]>) : []),
         ['Build ID', row => row.id],
       ],
